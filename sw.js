@@ -5,9 +5,9 @@
 // Der Ursprung kaltmacher-apps.github.io ist mit anderen Seiten der Organisation geteilt, deshalb löscht
 // dieser Service Worker nur Speicher mit dem eigenen Namensanfang.
 const PRAEFIX = "zeitsprung-";
-const SPEICHER = PRAEFIX + "v1";
+const SPEICHER = PRAEFIX + "v2";
 const DATEIEN = ["./", "index.html", "style.css", "app.js", "karten.js", "jsQR.js", "manifest.webmanifest",
-                 "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png", "favicon.png"];
+                 "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png", "favicon.png", "logo-168.png"];
 const ZEITLIMIT = 4000;
 
 self.addEventListener("install", (e) => {

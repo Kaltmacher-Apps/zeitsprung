@@ -1,3 +1,5 @@
+<img src="icon-192.png" width="96" height="96" alt="Logo von Zeitsprung">
+
 # Zeitsprung · Musikquiz
 
 Kleine Web-App zum selbst gemachten Musik-Kartenspiel: Karte scannen, Hörprobe hören, Jahr raten.
