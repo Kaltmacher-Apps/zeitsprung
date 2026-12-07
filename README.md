@@ -29,5 +29,9 @@ die Hörprobe selbst nur von `*.dzcdn.net`. Die Adressen gelten 15 Minuten und l
 - Start im Flugmodus: die App öffnet sich aus dem Speicher.
 - Karte #99: Hinweis „keine Hörprobe“ und Spotify-Link.
 - Play-Taste am Kopfhörer oder Sperrbildschirm während des Scans: es läuft nichts.
+- Startseite → „Start“ → Hörprobe läuft → Zurück-Taste (Android) oder Tipp auf das Logo oben: Startseite, Ton aus, Kamera aus.
+- „Datenschutz“ auf der Startseite: Fenster öffnet sich oben bei der Überschrift und schließt mit „Schließen“ und Tipp daneben (Zurück-Taste nur in Chrome und Samsung Internet).
+- „Nächste Karte scannen“ bei verweigerter Kamera: Ansicht „Karte scannen“ mit Hinweis, „Foto statt Kamera“ funktioniert.
+- „Foto statt Kamera“ auf dem iPhone: Fotoauswahl oder Kamera geht auf.
 
 Privates, nicht kommerzielles Projekt. Die Hörproben kommen über die öffentliche Deezer-API.

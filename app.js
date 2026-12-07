@@ -27,18 +27,41 @@ let medienFehler = 0;
 const hatKarte = (id) => Object.prototype.hasOwnProperty.call(KARTEN, id);
 
 // ---------- Anzeige ----------
+// Ansichten: intro (Startseite), bereit, scan, song
+const HAUPTKNOPF = { intro: "b-start", bereit: "b-scan", scan: "b-abbruch", song: "b-play" };
+let zeigerZuletzt = false;   // letzte Eingabe per Finger oder Maus, nicht per Tastatur
+addEventListener("pointerdown", () => { zeigerZuletzt = true; }, true);
+addEventListener("keydown", () => { zeigerZuletzt = false; }, true);
+
 function zeige(schritt) {
+  const app = $("app");
   for (const s of document.querySelectorAll(".schritt")) s.classList.toggle("aktiv", s.id === "s-" + schritt);
+  app.dataset.ansicht = schritt;
+  if (schritt !== "intro") app.dataset.gesehen = "1";   // Auftritt der Startseite nur beim Öffnen
+  // Lag der Fokus in der eben ausgeblendeten Ansicht, landet er sonst auf body und Bildschirmleser
+  // verlieren die Stelle. Dann den Hauptknopf der neuen Ansicht fokussieren, nach einem Tipp ohne Ring.
+  const f = document.activeElement;
+  if (f && f !== document.body && f.getClientRects().length) return;
+  let ziel = $(HAUPTKNOPF[schritt]);
+  if (ziel && ziel.disabled) ziel = $("b-weiter");
+  if (!ziel) return;
+  ziel.classList.toggle("ohne-ring", zeigerZuletzt);
+  ziel.addEventListener("blur", () => ziel.classList.remove("ohne-ring"), { once: true });
+  ziel.focus({ preventScroll: true });
 }
+// Die Meldung bleibt als Live-Region immer im Baum, leer ist sie unsichtbar (siehe style.css).
 function melde(text) {
-  const m = $("meldung");
-  m.textContent = text || "";
-  m.hidden = !text;
+  $("meldung").textContent = text || "";
 }
 function setzeStatus(text, spielt) {
   $("song-text").textContent = text;
   $("anzeige").classList.toggle("spielt", !!spielt);
-  $("b-play").textContent = spielt ? "Pause" : "Abspielen";
+  $("b-play").setAttribute("aria-label", spielt ? "Pause" : "Abspielen");
+}
+// Fortschritt der Hörprobe als Ring um die Platte, anteil zwischen 0 und 1
+function setzeFortschritt(anteil) {
+  const p = Number.isFinite(anteil) ? Math.min(1, Math.max(0, anteil)) : 0;
+  $("b-play").style.setProperty("--fortschritt", (100 * p).toFixed(1) + "%");
 }
 
 // ---------- Ton freischalten ----------
@@ -63,8 +86,18 @@ function tonFreischalten() {
 // Alte Hörprobe entladen, damit Kopfhörer- oder Sperrbildschirm-Tasten sie nicht wieder starten.
 function audioLeeren() {
   audio.pause();
+  audio.loop = false;                     // die Stille soll nicht endlos weiterlaufen können
   if (audio.src !== STILLE) audio.src = STILLE;
-  $("balken").style.width = "0";
+  if ("mediaSession" in navigator) navigator.mediaSession.metadata = null;
+  setzeFortschritt(0);
+}
+// Beendet die laufende Runde: Ladevorgänge und Kamerastarts verwerfen, Ton entladen, Anzeige zurücksetzen.
+function rundeBeenden() {
+  lauf++;
+  audioLeeren();
+  karte = null;
+  vorschau = null;
+  setzeStatus("Karte erkannt", false);
 }
 
 // ---------- Deezer ----------
@@ -113,24 +146,21 @@ function karteGefunden(text) {
   const spotifyId = m[1];
   if (!hatKarte(spotifyId)) { melde("Diese Karte gehört nicht zum Spiel."); return false; }
   stoppeKamera();
-  lauf++;
-  audioLeeren();
+  rundeBeenden();
   if (navigator.vibrate) navigator.vibrate(60);
   melde("");
   karte = { spotifyId, deezerId: KARTEN[spotifyId] };
-  vorschau = null;
   medienFehler = 0;
+  $("b-play").disabled = !karte.deezerId;  // vor zeige(), damit der Fokus nicht auf einem gesperrten Knopf landet
   zeige("song");
   const sp = $("a-spotify");
   sp.href = "https://open.spotify.com/track/" + spotifyId;
   sp.hidden = true;
   if (!karte.deezerId) {
     setzeStatus("Für diese Karte gibt es keine Hörprobe", false);
-    $("b-play").disabled = true;
     sp.hidden = false;
     return true;
   }
-  $("b-play").disabled = false;
   spiele(true);
   return true;
 }
@@ -174,7 +204,7 @@ async function spiele(automatisch) {
 audio.addEventListener("playing", () => { if (audio.src !== STILLE) { medienFehler = 0; setzeStatus("Läuft …", true); } });
 audio.addEventListener("pause", () => { if (karte && audio.src !== STILLE) setzeStatus("Pausiert", false); });
 audio.addEventListener("timeupdate", () => {
-  if (audio.src !== STILLE && audio.duration > 0) $("balken").style.width = (100 * audio.currentTime / audio.duration).toFixed(1) + "%";
+  if (audio.src !== STILLE && audio.duration > 0) setzeFortschritt(audio.currentTime / audio.duration);
 });
 // Abgelaufene oder gestörte Hörprobe: Adresse neu holen, höchstens zweimal in Folge.
 audio.addEventListener("error", () => {
@@ -206,7 +236,7 @@ async function starteKamera() {
     try {
       neu = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
     } catch {
-      melde("Kein Zugriff auf die Kamera. Erlaube die Kamera im Browser oder nimm „Foto statt Kamera“.");
+      melde(abgeloest() ? "" : "Kein Zugriff auf die Kamera. Erlaube die Kamera im Browser oder nimm „Foto statt Kamera“.");
       return;
     }
     if (!detektor && "BarcodeDetector" in window) {
@@ -280,10 +310,12 @@ $("foto").addEventListener("change", async (e) => {
   e.target.value = "";
   if (!datei) return;
   melde("");
+  const meine = lauf;
   let bild = null;
   try {
     bild = await createImageBitmap(datei);
     const text = await lies(bild, bild.width, bild.height, true);
+    if (meine !== lauf || $("app").dataset.ansicht === "intro") return;   // inzwischen zur Startseite gewechselt
     if (!text) { melde("Auf dem Foto wurde kein QR-Code gefunden. Bitte näher ran und scharf stellen."); return; }
     if (!karteGefunden(text) && !SPOTIFY.test(String(text).trim())) melde("Dieser QR-Code gehört nicht zum Spiel.");
   } catch {
@@ -297,20 +329,55 @@ $("foto").addEventListener("change", async (e) => {
 
 // ---------- Knöpfe ----------
 $("b-scan").addEventListener("click", starteKamera);
+// "Foto statt Kamera" ist ein label: ein Tipp öffnet die Fotoauswahl auf jedem Handy ohne Skript.
+// Für die Tastatur lösen Enter und Leertaste dasselbe aus.
+$("b-foto").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("foto").click(); }
+});
 $("foto").addEventListener("click", tonFreischalten);
-$("b-abbruch").addEventListener("click", () => { stoppeKamera(); melde(""); zeige("start"); });
+$("b-abbruch").addEventListener("click", () => { stoppeKamera(); melde(""); zeige("bereit"); });
 $("b-play").addEventListener("click", () => {
   if (!audio.paused && audio.src !== STILLE) { audio.pause(); return; }
   spiele(false);
 });
 $("b-weiter").addEventListener("click", () => {
-  lauf++;
-  audioLeeren();
-  karte = null;
-  vorschau = null;
+  rundeBeenden();
+  zeige("bereit");                        // scheitert die Kamera, steht hier „Foto statt Kamera“ bereit
   starteKamera();
 });
-document.addEventListener("visibilitychange", () => { if (document.hidden && scanLaeuft) { stoppeKamera(); zeige("start"); } });
+document.addEventListener("visibilitychange", () => { if (document.hidden && scanLaeuft) { stoppeKamera(); zeige("bereit"); } });
+
+// ---------- Startseite ----------
+// "Start" legt einen Eintrag im Verlauf an: die Zurück-Taste unter Android führt so zur Startseite
+// statt aus der App. Auf dem iPhone (ohne Zurück-Taste) führt der Kopf mit dem Logo zurück.
+const imSpiel = () => !!(history.state && history.state.zeitsprung === "spiel");
+function zurStartseite() {                // darf mehrfach laufen (Logo-Tipp und danach popstate)
+  stoppeKamera();
+  rundeBeenden();
+  melde("");
+  zeige("intro");
+}
+$("b-start").addEventListener("click", () => {
+  if (!imSpiel()) history.pushState({ zeitsprung: "spiel" }, "");
+  zeige("bereit");
+});
+// Sofort zurück, den Verlauf danach nachziehen: ein Doppeltipp kann so nicht zweimal zurückgehen.
+$("b-heim").addEventListener("click", () => {
+  const imVerlauf = imSpiel();
+  zurStartseite();
+  if (imVerlauf) history.back();
+});
+window.addEventListener("popstate", () => { if (imSpiel()) zeige("bereit"); else zurStartseite(); });
+if (imSpiel()) zeige("bereit");            // neu geladen mitten im Spiel
+
+// ---------- Datenschutz ----------
+const ds = $("d-datenschutz");
+function datenschutzZu() { if (typeof ds.close === "function") ds.close(); else ds.removeAttribute("open"); }
+$("b-datenschutz").addEventListener("click", () => {
+  if (typeof ds.showModal === "function") ds.showModal(); else ds.setAttribute("open", "");
+});
+$("b-ds-zu").addEventListener("click", datenschutzZu);
+ds.addEventListener("click", (e) => { if (e.target === ds) datenschutzZu(); });   // Tipp neben das Blatt
 
 if (!Object.keys(KARTEN).length) melde("Die Kartendaten fehlen (karten.js).");
 
